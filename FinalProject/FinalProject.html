@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Computer Security — Final Project: Analyzing a Suspicious Sample &amp; Building IOCs</title>
+<style>
+  :root{
+    --ink:#1a1a1a; --muted:#555; --line:#d0d4da; --line2:#e6e9ee;
+    --accent:#1f3a5f; --accent2:#2a6099; --code-bg:#f4f6f8; --box:#f8fafc;
+    --warn:#8a5a00; --warn-bg:#fff6e5; --warn-line:#e0a83c;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+    color:var(--ink); line-height:1.6; margin:0; background:#fff; font-size:16px}
+  .page{max-width:900px; margin:0 auto; padding:48px 40px 80px}
+  h1,h2,h3{line-height:1.25; color:var(--accent)}
+  h1{font-size:1.6rem; margin:0 0 4px}
+  h2{font-size:1.28rem; margin:2.4em 0 .5em; padding-bottom:.28em; border-bottom:2px solid var(--line)}
+  h3{font-size:1.05rem; color:var(--accent2); margin:1.6em 0 .4em}
+  h4{font-size:.97rem; margin:1.2em 0 .3em}
+  p{margin:.55em 0}
+  code{font-family:"SF Mono",Consolas,Menlo,monospace; background:var(--code-bg);
+    padding:.1em .35em; border-radius:4px; font-size:.85em; word-break:break-word}
+  pre{background:var(--code-bg); border:1px solid var(--line2); border-radius:8px;
+    padding:14px 16px; overflow-x:auto; font-size:.82rem; line-height:1.5}
+  pre code{background:none; padding:0}
+  table{border-collapse:collapse; width:100%; margin:.8em 0; font-size:.9rem}
+  th,td{border:1px solid var(--line); padding:7px 10px; text-align:left; vertical-align:top}
+  th{background:#eef2f7; font-weight:600}
+  tr:nth-child(even) td{background:#fafbfc}
+  figure{margin:1.2em 0; text-align:center}
+  figure img{max-width:100%; border:1px solid var(--line); border-radius:6px; box-shadow:0 1px 4px rgba(0,0,0,.08)}
+  figcaption{font-size:.84rem; color:var(--muted); margin-top:.5em}
+  .cover{text-align:center; padding:40px 0 8px; border-bottom:1px solid var(--line2)}
+  .cover .org{color:var(--muted); font-size:.95rem; line-height:1.5}
+  .cover .title{font-size:2rem; color:var(--accent); font-weight:700; margin:48px 0 6px}
+  .cover .sub{font-size:1.2rem; color:var(--accent2); margin-bottom:48px}
+  .cover .who{display:flex; justify-content:space-between; max-width:560px; margin:24px auto 0; font-size:.95rem; text-align:left}
+  .meta{border:1px solid var(--line); border-radius:10px; padding:16px 20px; background:var(--box); margin:16px 0}
+  .lead{color:var(--muted)}
+  .callout{border-left:4px solid var(--accent2); background:#eef4fb; padding:12px 16px; border-radius:0 8px 8px 0; margin:1em 0}
+  .placeholder{border:2px dashed var(--warn-line); background:var(--warn-bg); color:var(--warn);
+    padding:16px 18px; border-radius:8px; margin:1.2em 0}
+  .placeholder b{color:#6b4600}
+  .placeholder .tagx{display:inline-block; background:var(--warn-line); color:#3d2800; font-size:.72rem;
+    letter-spacing:.04em; text-transform:uppercase; padding:2px 9px; border-radius:20px; font-weight:700; margin-bottom:8px}
+  ul,ol{margin:.5em 0 .8em; padding-left:1.4em}
+  li{margin:.25em 0}
+  .mono{font-family:"SF Mono",Consolas,Menlo,monospace; font-size:.85em}
+  @media print{ .page{padding:0 8px} figure img{box-shadow:none} body{font-size:11.5pt}
+    figure{break-inside:avoid; page-break-inside:avoid}
+    figure img{max-height:8.2in; object-fit:contain; -webkit-print-color-adjust:exact; print-color-adjust:exact}
+    figcaption{break-before:avoid; page-break-before:avoid}
+    table,tr{break-inside:avoid; page-break-inside:avoid}
+    h2,h3{break-after:avoid; page-break-after:avoid} }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ===================== COVER ===================== -->
+  <div class="cover">
+    <div class="org">
+      University College of Applied Science<br>
+      Deanship of Engineering and Intelligent Systems<br>
+      Computer Security
+    </div>
+    <div class="title">Analyzing a Suspicious Software Sample and Building IOCs</div>
+    <div class="sub">Final Project</div>
+    <div class="who">
+      <div><strong>Name:</strong> Khader Khudair<br><strong>ID:</strong> 120191118</div>
+      <div><strong>Instructor:</strong> Sameh Salem<br><strong>Submission:</strong> August 2026</div>
+    </div>
+  </div>
+
+  <p class="lead" style="margin-top:28px">This project analyses a single suspicious executable end to
+  end — first statically (without running it), then dynamically inside an isolated Windows VM, and
+  finally at the instruction level in a debugger — and consolidates everything observed into a set of
+  indicators of compromise and a YARA detection rule.</p>
+
+  <!-- ===================== 1. LAB ENVIRONMENT ===================== -->
+  <h2>1. Lab environment</h2>
+  <p>All work was carried out in a dedicated analysis virtual machine. The sample was never executed
+  on the host; every action below took place inside the guest, which was isolated from the physical
+  network.</p>
+
+  <h3>1.1 Virtual machine</h3>
+  <table>
+    <tr><th>Item</th><th>Detail</th></tr>
+    <tr><td>VM name</td><td>Windows 10 x64</td></tr>
+    <tr><td>Hypervisor</td><td>VMware Workstation Pro</td></tr>
+    <tr><td>Guest OS</td><td>Windows 10, 64-bit</td></tr>
+    <tr><td>Memory / CPU / Disk</td><td>8 GB RAM · 8 processors · 40 GB (NVMe)</td></tr>
+    <tr><td>Sample</td><td><code>MA_Advanced_Lab_Sample.exe</code></td></tr>
+  </table>
+  <figure>
+    <img src="images/fp-000.png" alt="VMware summary of the Windows 10 x64 analysis VM">
+    <figcaption>Figure 1 — Analysis VM: Windows 10 x64, 8 GB RAM, 8 processors, 40 GB disk.</figcaption>
+  </figure>
+
+  <h3>1.2 Network configuration</h3>
+  <p>The adapter was set to <strong>Host-only</strong>, so the guest can be observed and can talk to
+  simulated services on the host, but has no route to the real network. This lets network behaviour
+  be captured safely without ever exposing the outside world to the sample.</p>
+  <figure>
+    <img src="images/fp-001.png" alt="VMware network adapter set to Host-only">
+    <figcaption>Figure 2 — Network adapter in Host-only mode.</figcaption>
+  </figure>
+
+  <h3>1.3 Snapshots</h3>
+  <p>Two clean snapshots were taken before the sample was ever run, so the machine can be rolled back
+  and so "before vs after" comparisons are trustworthy.</p>
+  <table>
+    <tr><th>Snapshot</th><th>Taken</th><th>State</th></tr>
+    <tr><td>Snapshot 1</td><td>25 August 2026</td><td>Clean — before any actions</td></tr>
+    <tr><td>Snapshot 2</td><td>25 August 2026</td><td>Clean — after the analysis tools were installed</td></tr>
+  </table>
+  <figure>
+    <img src="images/fp-002.png" alt="Snapshot 1 in VMware snapshot manager" style="max-width:48%">
+    <img src="images/fp-003.png" alt="Snapshot 2 in VMware snapshot manager" style="max-width:48%">
+    <figcaption>Figure 3 — The two clean snapshots created before execution.</figcaption>
+  </figure>
+
+  <h3>1.4 Tooling</h3>
+  <table>
+    <tr><th>Task</th><th>Tool(s)</th></tr>
+    <tr><td>Hashing, file type, architecture</td><td>PEStudio, HxD</td></tr>
+    <tr><td>String extraction</td><td>PEStudio, BinText</td></tr>
+    <tr><td>Imports &amp; PE sections</td><td>CFF Explorer, PEStudio</td></tr>
+    <tr><td>Packer / compiler detection</td><td>Detect It Easy, Exeinfo PE</td></tr>
+    <tr><td>Process &amp; file-system monitoring</td><td>Process Explorer, Process Monitor</td></tr>
+    <tr><td>Registry diffing</td><td>Regshot, WinMerge, Process Monitor</td></tr>
+    <tr><td>Network capture / simulation</td><td>Wireshark, FakeNet-NG</td></tr>
+    <tr><td>Disassembly / debugging</td><td>IDA Pro, x32dbg</td></tr>
+  </table>
+
+  <!-- ===================== 2. STATIC ANALYSIS ===================== -->
+  <h2>2. Static analysis</h2>
+  <p>The static pass examined the file without executing it: identity (hashes, format,
+  architecture), how it was built, its PE sections, its import table, and its readable strings.</p>
+
+  <h3>2.1 Identity and hashes</h3>
+  <table>
+    <tr><th>Property</th><th>Value</th></tr>
+    <tr><td>File name</td><td><code>MA_Advanced_Lab_Sample.exe</code></td></tr>
+    <tr><td>Format</td><td>PE32 (Windows executable)</td></tr>
+    <tr><td>Size</td><td>4.92 MB</td></tr>
+    <tr><td>First bytes</td><td><code>4D 5A</code> → <code>MZ</code></td></tr>
+    <tr><td>MD5</td><td><code>1AFF346C3A0DCF9CBFF9FAB0CB8A65C3</code></td></tr>
+    <tr><td>SHA-256</td><td class="mono">728DC58F77EA10CD6B1FA5407EAD6A8B93C3B38EA45549C2CFA1E6C8DE74AD84</td></tr>
+  </table>
+  <p>The file opens with <code>4D 5A</code> (<code>MZ</code>), the DOS-header signature at the start
+  of every Windows PE. The MD5 and SHA-256 uniquely identify this exact sample.</p>
+
+  <h3>2.2 Type and architecture</h3>
+  <table>
+    <tr><th>Property</th><th>Value</th></tr>
+    <tr><td>Executable format</td><td>PE32</td></tr>
+    <tr><td>Architecture</td><td>Intel 386 / x86</td></tr>
+    <tr><td>Bitness</td><td>32-bit</td></tr>
+    <tr><td>Subsystem</td><td>Windows console</td></tr>
+    <tr><td>Entry point</td><td><code>0x00072760</code> (inside <code>.text</code>)</td></tr>
+  </table>
+  <p>The entry point falls inside <code>.text</code>, which is what a normal, un-tampered PE looks
+  like.</p>
+
+  <h3>2.3 Compiler and packing</h3>
+  <p>Detect It Easy and Exeinfo PE both attribute the binary to the <strong>Go</strong> toolchain
+  (roughly Go 1.18–1.24), and neither reports a known packer. Exeinfo notes a large <code>.text</code>
+  section but "not packed", and the section entropies are moderate rather than the near-8.0 values a
+  compressor would produce. The reasonable conclusion is that the file is not packed with a
+  recognised packer — though that does not rule out custom in-program obfuscation.</p>
+  <table>
+    <tr><th>Property</th><th>Value</th></tr>
+    <tr><td>Language</td><td>Go</td></tr>
+    <tr><td>Compiler range</td><td>Go 1.18.x – 1.24.0</td></tr>
+    <tr><td>Packer</td><td>None known</td></tr>
+    <tr><td>Overlay</td><td>Not present</td></tr>
+  </table>
+  <figure>
+    <img src="images/fp-004.png" alt="Detect It Easy identifying a 32-bit Go PE32 executable">
+    <figcaption>Figure 5 — Detect It Easy: 32-bit PE32, Go compiler.</figcaption>
+  </figure>
+  <figure>
+    <img src="images/fp-005.png" alt="Exeinfo PE showing entry point, subsystem and not-packed verdict">
+    <figcaption>Figure 6 — Exeinfo PE: entry point, console subsystem, "not packed", Go compiler.</figcaption>
+  </figure>
+
+  <h3>2.4 PE sections</h3>
+  <p>Six sections are present. <code>.text</code> alone is roughly half the file and <code>.rdata</code>
+  most of the rest — a signature of a Go binary, which statically bundles its runtime and supporting
+  data. Only <code>.text</code> is executable; <code>.data</code> and <code>.idata</code> are
+  writable.</p>
+  <table>
+    <tr><th>Section</th><th>Entropy</th><th>Raw size</th><th>Virtual size</th><th>Role</th></tr>
+    <tr><td>.text</td><td>6.060</td><td>2.57 MB</td><td>2.57 MB</td><td>Executable code (~49.9%)</td></tr>
+    <tr><td>.rdata</td><td>5.713</td><td>2.26 MB</td><td>2.28 MB</td><td>Read-only data (~44.3%)</td></tr>
+    <tr><td>.data</td><td>5.845</td><td>0.186 MB</td><td>0.350 MB</td><td>Writable data</td></tr>
+    <tr><td>.idata</td><td>3.867</td><td>1,536 B</td><td>1,100 B</td><td>Import directory (writable)</td></tr>
+    <tr><td>.reloc</td><td>2.638</td><td>0.113 MB</td><td>0.113 MB</td><td>Relocations</td></tr>
+    <tr><td>.symtab</td><td>0.020</td><td>512 B</td><td>4 B</td><td>Symbol table</td></tr>
+  </table>
+  <figure>
+    <img src="images/fp-006.png" alt="PEStudio indicators and header overview">
+    <img src="images/fp-007.png" alt="PEStudio section property grid with entropy values">
+    <figcaption>Figure 7 — PEStudio: header overview and the per-section entropy/size grid.</figcaption>
+  </figure>
+
+  <h3>2.5 Imports</h3>
+  <p>The static import table lists a single library, <strong><code>KERNEL32.dll</code></strong>
+  (typical of a Go program, which resolves most of what it needs through its own runtime). The
+  imported functions group by purpose:</p>
+  <table>
+    <tr><th>Group</th><th>Representative functions &amp; meaning</th></tr>
+    <tr><td>Synchronisation / timing</td><td><code>WaitForSingleObject</code>, <code>WaitForMultipleObjects</code>, <code>SetEvent</code> — event and thread coordination used by the Go scheduler.</td></tr>
+    <tr><td>Threads / processes</td><td><code>CreateThread</code>, <code>SuspendThread</code>, <code>ResumeThread</code>, <code>GetThreadContext</code>, <code>SetThreadContext</code> — thread control; capable but not proof of injection.</td></tr>
+    <tr><td>Memory</td><td><code>VirtualAlloc</code>, <code>VirtualFree</code>, <code>VirtualQuery</code> — allocate/inspect memory (used by the Go runtime).</td></tr>
+    <tr><td>Dynamic resolution</td><td><code>LoadLibraryW</code>, <code>LoadLibraryExW</code>, <code>GetProcAddress</code> — can pull in APIs at runtime that never appear in the static table.</td></tr>
+    <tr><td>File / handle / console</td><td><code>WriteFile</code>, <code>WriteConsoleW</code>, <code>GetStdHandle</code>, <code>CloseHandle</code>.</td></tr>
+    <tr><td>Async I/O</td><td>I/O completion-port functions — concurrent file/network I/O.</td></tr>
+    <tr><td>Error / exception</td><td>Exception handling, error-mode control, process termination.</td></tr>
+    <tr><td>System / environment</td><td><code>GetSystemInfo</code>, <code>GetEnvironmentStringsW</code>, <code>TlsAlloc</code>.</td></tr>
+  </table>
+  <figure>
+    <img src="images/fp-008.png" alt="PEStudio import list for KERNEL32.dll">
+    <figcaption>Figure 8 — Imported functions from <code>KERNEL32.dll</code> (PEStudio).</figcaption>
+  </figure>
+  <div class="callout">Because <code>LoadLibraryW</code>/<code>GetProcAddress</code> are present, the
+  static import table is a lower bound on capability — additional APIs can be resolved at runtime.
+  This is exactly why the dynamic and code-level passes below are necessary.</div>
+
+  <h3>2.6 Strings</h3>
+  <p>Readable strings were extracted without running the file and grouped by likely function.</p>
+  <h4>A · Networking</h4>
+  <p><code>WSAIoctl</code>, <code>accept</code>, <code>connect</code>, <code>recv</code>,
+  <code>send</code>, <code>shutdown</code> — the binary clearly contains socket code: it can open
+  outbound connections (<code>connect</code>), accept inbound ones (<code>accept</code>), move data
+  (<code>send</code>/<code>recv</code>), and tear connections down. Strings alone, however, prove
+  only that the capability is compiled in — not that it runs, nor where it would connect.</p>
+  <h4>B · Encoding / randomness</h4>
+  <p><code>Encode</code>, <code>Decode</code>, <code>rand</code> — hints that the sample may transform
+  data before storing or sending it, and that it generates random values.</p>
+  <h4>C · Go runtime</h4>
+  <p>Large numbers of Go runtime and standard-library symbols are present (memory, concurrency,
+  networking, HTTP/TLS, process execution, crypto). They confirm the language but describe
+  <em>bundled</em> capability, not <em>used</em> behaviour. The most telling individual symbols were:</p>
+<pre><code>net/http · syscall.Connect · syscall.WSARecv · syscall.WSASend
+writeToAddrPort · makeClientHello · serverHandshake · os/exec.Command
+os.StartProcess · syscall.LoadDLL · GetUserProfileDirectory · WriteFile</code></pre>
+  <p>Together these point to networking, a TLS client handshake, process execution, runtime DLL
+  loading, user-profile access, and file writes — capabilities the later passes either confirm or
+  rule out.</p>
+  <figure>
+    <img src="images/fp-009.png" alt="PEStudio strings view with networking and process-execution strings">
+    <figcaption>Figure 9 — Networking, TLS, process-execution and file strings (PEStudio).</figcaption>
+  </figure>
+
+  <!-- ===================== 3. DYNAMIC ANALYSIS ===================== -->
+  <h2>3. Dynamic analysis</h2>
+  <p>The sample was then executed inside the isolated VM while its process, file-system, registry and
+  network activity were recorded.</p>
+
+  <h3>3.1 Process activity</h3>
+  <p>The sample launches a <strong>second copy of itself</strong>: the first instance spawns a child
+  instance, and a console host (<code>conhost.exe</code>) appears alongside it. In the Process Monitor
+  capture the primary instance ran as <strong>PID 2684</strong>. Both instances ran as 32-bit
+  processes and loaded only standard Windows/WOW64 modules —
+  <code>ntdll.dll</code>, <code>kernel32.dll</code>, <code>KernelBase.dll</code>,
+  <code>ucrtbase.dll</code>, <code>advapi32.dll</code>, <code>bcrypt.dll</code>,
+  <code>ws2_32.dll</code>, <code>mswsock.dll</code>. The presence of <code>ws2_32.dll</code> and
+  <code>mswsock.dll</code> corroborates the networking capability seen statically. No injected or
+  third-party DLLs and no unusual named mutexes were observed.</p>
+
+  <figure>
+    <img src="images/fp-010.png" alt="Process Explorer process tree showing MA_Advanced_Lab_Sample.exe with a child instance and conhost.exe">
+    <figcaption>Figure 10 — Process Explorer process tree.
+    <code>MA_Advanced_Lab_Sample.exe</code> (PID 556) runs under <code>explorer.exe</code> and spawns
+    <code>conhost.exe</code> (PID 816) plus a second instance of itself (PID 9812).</figcaption>
+  </figure>
+
+  <h3>3.2 File-system activity</h3>
+  <p>Process Monitor showed the primary instance creating and writing files under a dedicated working
+  directory:</p>
+  <p class="mono">C:\Users\Kh\AppData\Local\Temp\MA_Adv_Project</p>
+  <p>Five visible artifacts and one Alternate Data Stream were produced:</p>
+  <table>
+    <tr><th>Artifact</th><th>Observed behaviour</th></tr>
+    <tr><td><code>stage1.log</code></td><td>Opened and appended to repeatedly across the run (the most-written file).</td></tr>
+    <tr><td><code>config.decoded</code></td><td>Decoded configuration written by the sample (~156 bytes).</td></tr>
+    <tr><td><code>stage2.cache</code></td><td>Created as <code>stage2.tmp</code> (~38 bytes) and then renamed.</td></tr>
+    <tr><td><code>child_process.txt</code></td><td>Written by the child instance (~21 bytes).</td></tr>
+    <tr><td><code>Invoice_Q4_2026.pdf.exe.txt</code></td><td>Deceptively named artifact (~59 bytes).</td></tr>
+    <tr><td><code>…pdf.exe.txt:ma_stream</code></td><td>Alternate Data Stream on the invoice file (~32 bytes).</td></tr>
+  </table>
+  <p>With "hide known file extensions" enabled, <code>Invoice_Q4_2026.pdf.exe.txt</code> displays in
+  Explorer as <code>Invoice_Q4_2026.pdf.exe</code> — the classic double-extension trick — yet the
+  real type is plain text. Nothing indicated the sample copying itself elsewhere, deleting system
+  files, or altering protected Windows files.</p>
+  <figure>
+    <img src="images/fp-011.png" alt="Process Monitor WriteFile events and Explorer showing artifacts under Users Kh">
+    <figcaption>Figure 11 — Process Monitor <code>WriteFile</code> events and the artifacts in
+    <code>…\Users\Kh\AppData\Local\Temp\MA_Adv_Project</code> (primary PID 2684).</figcaption>
+  </figure>
+
+  <h3>3.3 Registry activity</h3>
+  <p>Process Monitor and a Regshot/WinMerge diff were used to isolate registry changes. Amid mostly
+  routine query traffic, the sample performed one <code>RegCreateKey</code> that returned
+  <code>REG_CREATED_NEW_KEY</code> — i.e. the key did not exist before and was created by the sample:</p>
+  <p class="mono">HKCU\SOFTWARE\MA_Lab_Advanced</p>
+  <p>It then wrote seven values under that key:</p>
+  <table>
+    <tr><th>Value</th><th>Type</th><th>Data</th></tr>
+    <tr><td>HostHeader</td><td>REG_SZ</td><td>lab-c2.local</td></tr>
+    <tr><td>WorkingDirectory</td><td>REG_SZ</td><td class="mono">C:\Users\Kh\AppData\Local\Temp\MA_Adv_Project</td></tr>
+    <tr><td>DecodedMarker</td><td>REG_SZ</td><td>MA_ADV_LAB_MARKER_2026</td></tr>
+    <tr><td>SampleId</td><td>REG_SZ</td><td>ADV-MA-2026-CHALLENGE</td></tr>
+    <tr><td>Campaign</td><td>REG_SZ</td><td>course-capstone</td></tr>
+    <tr><td>Endpoint</td><td>REG_SZ</td><td>http://127.0.0.1:8080/api/v2/checkin</td></tr>
+    <tr><td>CourseMarker</td><td>REG_DWORD</td><td>2026 (0x7ea)</td></tr>
+  </table>
+  <p>The full user-hive path is
+  <span class="mono">HKEY_USERS\&lt;your-account-SID&gt;\SOFTWARE\MA_Lab_Advanced</span>.
+  Both the primary and child processes also tried to open
+  <code>HKLM\System\CurrentControlSet\Services\WinSock2\Parameters</code> with full access; both were
+  denied, then re-opened read-only to query protocol/namespace providers — no Winsock values were
+  modified. Nothing was written to common persistence locations (Run, RunOnce, Winlogon, Services,
+  Image File Execution Options, scheduled tasks), and no keys/values were deleted, so
+  <strong>no registry-based persistence</strong> was established.</p>
+
+  <figure>
+    <img src="images/fp-012.png" alt="Regshot registry diff showing the created key MA_Lab_Advanced and its seven values">
+    <figcaption>Figure 12 — Regshot / WinMerge registry diff: the newly created key
+    <code>HKU\…-1001\SOFTWARE\MA_Lab_Advanced</code> and its seven values.</figcaption>
+  </figure>
+
+  <h3>3.4 Network activity</h3>
+  <p>Wireshark first showed a TCP connection attempt from the loopback address
+  <code>127.0.0.1</code> (ephemeral source port ~49685) to destination port <code>8080</code>. With
+  nothing listening there, the host replied <code>RST, ACK</code> and the handshake never completed.
+  FakeNet-NG was then started to stand in for the expected service; on the next run the sample
+  connected and sent an HTTP check-in:</p>
+<pre><code>POST /api/v2/checkin HTTP/1.1
+Host: lab-c2.local
+User-Agent: MA-Advanced-Lab/2.0
+Content-Length: 100
+Content-Type: application/json
+Accept-Encoding: gzip</code></pre>
+  <p>FakeNet reported a 100-byte JSON body — the sample checking in with a simulated C2 endpoint. No
+  DNS lookup for <code>lab-c2.local</code> occurred because the sample connected straight to
+  <code>127.0.0.1</code> and used the name only as the HTTP <code>Host</code> header; the DNS traffic
+  for <code>ecs.office.com</code> / <code>v10.events.data.microsoft.com</code> was unrelated Windows
+  background noise.</p>
+  <figure>
+    <img src="images/fp-013.png" alt="FakeNet-NG capturing the HTTP POST check-in on port 8080">
+    <figcaption>Figure 13 — FakeNet-NG capturing the full HTTP <code>POST /api/v2/checkin</code>.</figcaption>
+  </figure>
+
+  <h3>3.5 Dynamic indicators</h3>
+  <table>
+    <tr><th>Category</th><th>Indicator</th></tr>
+    <tr><td>Registry key</td><td class="mono">HKCU\SOFTWARE\MA_Lab_Advanced</td></tr>
+    <tr><td>Working directory</td><td class="mono">C:\Users\Kh\AppData\Local\Temp\MA_Adv_Project</td></tr>
+    <tr><td>Files</td><td><code>stage1.log</code>, <code>config.decoded</code>, <code>stage2.cache</code>, <code>child_process.txt</code>, <code>Invoice_Q4_2026.pdf.exe.txt</code></td></tr>
+    <tr><td>Alternate Data Stream</td><td class="mono">Invoice_Q4_2026.pdf.exe.txt:ma_stream</td></tr>
+    <tr><td>Markers</td><td>MA_ADV_LAB_MARKER_2026 · ADV-MA-2026-CHALLENGE · course-capstone</td></tr>
+    <tr><td>Network</td><td>127.0.0.1:8080/TCP · <code>/api/v2/checkin</code> · Host <code>lab-c2.local</code> · UA <code>MA-Advanced-Lab/2.0</code></td></tr>
+  </table>
+  <p>The loopback endpoint and the course-specific markers indicate a controlled lab exercise rather
+  than real command-and-control infrastructure.</p>
+
+  <h3>3.6 Dynamic conclusion</h3>
+  <p>Executing the sample confirmed that it forks a second instance of itself, builds a dedicated temp
+  working directory, writes several staged artifacts, stores configuration and identity values under
+  the current user's registry hive, and attempts an HTTP <code>POST</code> check-in to a predefined
+  endpoint.</p>
+
+  <!-- ===================== 4. CODE-LEVEL ===================== -->
+  <h2>4. Code-level analysis</h2>
+  <p>Because the sample is a 32-bit executable, x32dbg was used to step through the file-handling code
+  and read the exact values passed to the Windows APIs. Breakpoints were placed on
+  <code>CreateFileW</code> and <code>WriteFile</code> to answer three questions: which APIs create and
+  write the files, what parameters they receive, and what the runtime configuration looks like once
+  decoded.</p>
+
+  <h3>4.1 Locating the file APIs</h3>
+  <p>The Symbols view was used to find the file functions exported by <code>kernel32.dll</code>;
+  <code>CreateFileW</code> and <code>WriteFile</code> were located and breakpoints set on both before
+  execution resumed.</p>
+  <figure>
+    <img src="images/fp-014.png" alt="x32dbg Symbols window locating WriteFile in kernel32">
+    <figcaption>Figure 4.1 — x32dbg Symbols view locating the imported <code>WriteFile</code>.</figcaption>
+  </figure>
+
+  <h3>4.2 File creation via CreateFileW</h3>
+  <p>The first hit landed on <code>kernel32!CreateFileW</code>, whose body forwards to the real
+  implementation in <code>KernelBase.dll</code>. While the process was paused, Explorer showed the
+  sample had already created <code>stage1.log</code> under
+  <span class="mono">C:\Users\Kh\AppData\Local\Temp\MA_Adv_Project</span> (shown as
+  <code>stage1</code>, 0 KB — execution was paused before the first <code>WriteFile</code> completed,
+  so the empty size is expected, not a failed write). A later breakpoint exposed a second filename
+  argument:</p>
+  <p class="mono">C:\Users\Kh\AppData\Local\Temp\MA_Adv_Project\config.decoded</p>
+  <p>confirming that <code>CreateFileW</code> is the API opening/creating these files.</p>
+  <figure>
+    <img src="images/fp-015.png" alt="x32dbg stopped at CreateFileW forwarder with register view">
+    <figcaption>Figure 4.2 — Breakpoint at the <code>kernel32!CreateFileW</code> forwarder.</figcaption>
+  </figure>
+  <figure>
+    <img src="images/fp-016.png" alt="Explorer showing the newly created stage1 file under Users Kh">
+    <figcaption>Figure 4.3 — Newly created <code>stage1.log</code> (0 KB) before its contents were written.</figcaption>
+  </figure>
+  <figure>
+    <img src="images/fp-017.png" alt="CreateFileW receiving the full path of config.decoded">
+    <figcaption>Figure 4.4 — <code>CreateFileW</code> receiving the full path of <code>config.decoded</code>.</figcaption>
+  </figure>
+  <table>
+    <tr><th>API</th><th>Role</th><th>Observed file</th></tr>
+    <tr><td><code>CreateFileW</code></td><td>Opens/creates a file, returns its handle</td><td><code>config.decoded</code></td></tr>
+    <tr><td><code>CreateFileW</code></td><td>Opens/creates a file, returns its handle</td><td><code>stage1.log</code></td></tr>
+  </table>
+
+  <h3>4.3 WriteFile parameters</h3>
+  <p>The <code>WriteFile</code> breakpoint was reached after the file was open. As a 32-bit
+  stdcall function, its five arguments sat on the stack:</p>
+  <table>
+    <tr><th>Parameter</th><th>Captured value</th><th>Meaning</th></tr>
+    <tr><td>hFile</td><td><code>0x000001B0</code></td><td>Handle of the open file</td></tr>
+    <tr><td>lpBuffer</td><td><code>0x011265C0</code></td><td>Pointer to the data</td></tr>
+    <tr><td>nNumberOfBytesToWrite</td><td><code>0x00000040</code></td><td>64 bytes</td></tr>
+    <tr><td>lpNumberOfBytesWritten</td><td><code>0x01071C54</code></td><td>Receives the byte count written</td></tr>
+    <tr><td>lpOverlapped</td><td><code>0x00000000</code></td><td>Synchronous write</td></tr>
+  </table>
+  <p>The buffer preview began with a timestamped log line —
+  <span class="mono">2026-08-09T06:53:47-07:00 | …</span> — so the sample was writing a timestamped
+  record, and the requested length <code>0x40</code> equals 64 bytes. Because the breakpoint fired
+  <em>before</em> the write executed, the earlier 0 KB size in Explorer was not a failure, and any
+  <code>LastStatus</code> visible at the breakpoint should not be read as the result of this call.</p>
+  <figure>
+    <img src="images/fp-018.png" alt="x32dbg at WriteFile showing handle, buffer and 64-byte length">
+    <figcaption>Figure 4.5 — <code>WriteFile</code>: file handle, buffer, and 64-byte write length.</figcaption>
+  </figure>
+
+  <h3>4.4 Runtime configuration string</h3>
+  <p>Stepping further, x32dbg exposed a plaintext configuration buffer in memory:</p>
+<pre><code>sample_id=ADV-MA-2026-CHALLENGE
+campaign=course-capstone
+endpoint=http://127.0.0.1:8080/api/v2/checkin
+host=lab-c2.local</code></pre>
+  <p>This is the configuration available after the sample's decoding stage, and it lines up exactly
+  with the <code>config.decoded</code> file, the registry values from §3.3, and the FakeNet HTTP
+  request from §3.4. The screenshot confirms the decoded runtime value but does not by itself prove
+  the decode algorithm was XOR, so this is reported as a runtime-decoded configuration rather than a
+  confirmed XOR result.</p>
+  <figure>
+    <img src="images/fp-019.png" alt="x32dbg showing the plaintext configuration buffer in memory">
+    <figcaption>Figure 4.6 — Plaintext configuration buffer observed in memory during execution.</figcaption>
+  </figure>
+
+  <h3>4.5 Results summary</h3>
+  <table>
+    <tr><th>Question</th><th>Finding</th></tr>
+    <tr><td>Which API creates/opens a file?</td><td><code>CreateFileW</code></td></tr>
+    <tr><td>Which API writes file contents?</td><td><code>WriteFile</code></td></tr>
+    <tr><td>Which filename was captured?</td><td class="mono">C:\Users\Kh\AppData\Local\Temp\MA_Adv_Project\config.decoded</td></tr>
+    <tr><td>Size passed to WriteFile?</td><td>64 bytes</td></tr>
+    <tr><td>Buffer contents?</td><td>A timestamped log entry</td></tr>
+    <tr><td>Config after execution?</td><td>Sample ID, campaign, endpoint and host</td></tr>
+  </table>
+
+  <h3>4.6 Code-level conclusion</h3>
+  <p>x32dbg confirmed the sample uses <code>CreateFileW</code> to open/create files in its temp
+  working directory and <code>WriteFile</code> to populate them; the <code>WriteFile</code>
+  breakpoint captured a valid handle, a timestamped buffer and a 64-byte length. It also recovered
+  the plaintext runtime configuration — sample identifier, campaign, loopback endpoint and HTTP host
+  — which ties directly back to the file, registry and network behaviour seen dynamically.</p>
+
+  <!-- ===================== 5. IOCs ===================== -->
+  <h2>5. Indicators of compromise</h2>
+  <table>
+    <tr><th>Type</th><th>Value</th><th>Source</th></tr>
+    <tr><td>MD5</td><td><code>1AFF346C3A0DCF9CBFF9FAB0CB8A65C3</code></td><td>Static</td></tr>
+    <tr><td>SHA-256</td><td class="mono">728DC58F77EA10CD6B1FA5407EAD6A8B93C3B38EA45549C2CFA1E6C8DE74AD84</td><td>Static</td></tr>
+    <tr><td>Working directory</td><td class="mono">C:\Users\Kh\AppData\Local\Temp\MA_Adv_Project</td><td>Procmon</td></tr>
+    <tr><td>File</td><td class="mono">…\MA_Adv_Project\stage1.log</td><td>Procmon / x32dbg</td></tr>
+    <tr><td>File</td><td class="mono">…\MA_Adv_Project\config.decoded</td><td>Procmon / x32dbg</td></tr>
+    <tr><td>File</td><td class="mono">…\MA_Adv_Project\stage2.cache</td><td>Procmon</td></tr>
+    <tr><td>File</td><td class="mono">…\MA_Adv_Project\child_process.txt</td><td>Procmon</td></tr>
+    <tr><td>File / ADS</td><td class="mono">Invoice_Q4_2026.pdf.exe.txt(:ma_stream)</td><td>Procmon</td></tr>
+    <tr><td>Registry key</td><td class="mono">HKCU\SOFTWARE\MA_Lab_Advanced</td><td>Regshot / Procmon</td></tr>
+    <tr><td>Network</td><td>127.0.0.1:8080/TCP · <code>/api/v2/checkin</code></td><td>Wireshark / FakeNet</td></tr>
+    <tr><td>HTTP Host</td><td>lab-c2.local</td><td>FakeNet</td></tr>
+    <tr><td>User-Agent</td><td>MA-Advanced-Lab/2.0</td><td>FakeNet</td></tr>
+    <tr><td>Strings</td><td>ADV-MA-2026-CHALLENGE · MA_ADV_LAB_MARKER_2026 · course-capstone</td><td>Regshot / x32dbg</td></tr>
+  </table>
+
+  <!-- ===================== 6. YARA ===================== -->
+  <h2>6. YARA rule</h2>
+  <h3>6.1 Design</h3>
+  <p>The rule combines the executable structure with the sample's distinctive markers, registry
+  artifact, network values and created filenames. Strings are matched in both ASCII and UTF-16
+  (<code>wide</code>), the MZ header and a size ceiling are checked, and the condition requires
+  <em>several</em> independent indicators together — so a single coincidental string cannot trigger a
+  false positive.</p>
+<pre><code>import "pe"
+
+rule MA_Advanced_Lab_Sample_2026
+{
+    meta:
+        author      = "Khader Khudair"
+        description = "Detects the MA Advanced Lab Go sample"
+        sample_name = "MA_Advanced_Lab_Sample.exe"
+        md5         = "1AFF346C3A0DCF9CBFF9FAB0CB8A65C3"
+        sha256      = "728DC58F77EA10CD6B1FA5407EAD6A8B93C3B38EA45549C2CFA1E6C8DE74AD84"
+        architecture = "PE32 x86"
+        compiler    = "Go 1.18+"
+
+    strings:
+        // unique identifiers and registry artifact
+        $marker_sample   = "ADV-MA-2026-CHALLENGE"        ascii wide
+        $marker_decoded  = "MA_ADV_LAB_MARKER_2026"       ascii wide
+        $marker_campaign = "course-capstone"              ascii wide
+        $registry_key    = "SOFTWARE\\MA_Lab_Advanced"    ascii wide
+        $registry_name   = "MA_Lab_Advanced"              ascii wide
+
+        // network configuration
+        $net_host     = "lab-c2.local"                    ascii wide
+        $net_endpoint = "http://127.0.0.1:8080/api/v2/checkin" ascii wide
+        $net_uri      = "/api/v2/checkin"                 ascii wide
+        $net_agent    = "MA-Advanced-Lab/2.0"             ascii wide
+
+        // file-system artifacts
+        $file_stage1  = "stage1.log"                      ascii wide
+        $file_config  = "config.decoded"                  ascii wide
+        $file_stage2  = "stage2.cache"                    ascii wide
+        $file_child   = "child_process.txt"              ascii wide
+        $file_invoice = "Invoice_Q4_2026.pdf.exe.txt"    ascii wide
+        $file_stream  = "ma_stream"                       ascii wide
+
+    condition:
+        uint16(0) == 0x5A4D and filesize < 10MB and
+        ( 3 of ($marker*) or 4 of ($net*) or 2 of ($registry*) or 6 of ($file*)
+          or (4 of ($net*) and 6 of ($file*)) )
+}</code></pre>
+
+  <h3>6.2 Testing</h3>
+  <p>The rule was run against the sample with the YARA CLI, matching on the file, registry and
+  network markers:</p>
+<pre><code>yara64.exe -s MA_Advanced_Lab_Sample.yar C:\Users\Kh\Desktop\MA_Advanced_Lab_Sample.exe</code></pre>
+  <figure>
+    <img src="images/fp-020.png" alt="YARA CLI output showing rule MA_Advanced_Lab_Sample_2026 matching the sample with five string hits">
+    <figcaption>Figure 5.2 — YARA scan output. Rule <code>MA_Advanced_Lab_Sample_2026</code> matches
+    the sample, with <code>-s</code> listing the file-artifact strings and their offsets.</figcaption>
+  </figure>
+
+  <h3>6.3 Conclusion</h3>
+  <p>Because the rule leans on a combination of related indicators rather than a single hash or
+  string, it detects the sample reliably while keeping the false-positive risk low.</p>
+
+  <!-- ===================== 7. CONCLUSION ===================== -->
+  <h2>7. Conclusion</h2>
+  <p>The analysed file is a Go-based Windows program that <em>simulates</em> staged malware behaviour.
+  It launches a child copy of itself, creates several files and an Alternate Data Stream under
+  <code>MA_Adv_Project</code>, stores configuration under
+  <code>HKCU\SOFTWARE\MA_Lab_Advanced</code>, and sends an HTTP <code>POST</code> check-in to
+  <code>127.0.0.1:8080/api/v2/checkin</code>. These behaviours were confirmed with Process Explorer
+  and Process Monitor (process/file activity), Regshot (registry), Wireshark and FakeNet-NG
+  (network), and x32dbg (the <code>CreateFileW</code>/<code>WriteFile</code> calls).</p>
+  <p>No persistence, process injection, system-file modification, named-mutex creation, or
+  communication with a real external C2 server was found. The loopback endpoint and course-specific
+  markers make clear that this is a controlled laboratory simulation, not active real-world malware.</p>
+
+</div>
+</body>
+</html>

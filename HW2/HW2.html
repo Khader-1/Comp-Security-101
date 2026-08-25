@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Computer Security — HW2 (Malware Analysis & Reverse Engineering)</title>
+<style>
+  :root{
+    --ink:#1a1a1a; --muted:#555; --line:#d0d4da; --line2:#e6e9ee;
+    --accent:#1f3a5f; --accent2:#2a6099; --code-bg:#f4f6f8; --box:#f8fafc;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+    color:var(--ink); line-height:1.6; margin:0;
+    background:#fff; font-size:16px;
+  }
+  .page{max-width:900px; margin:0 auto; padding:48px 40px 80px}
+  h1,h2,h3{line-height:1.25; color:var(--accent)}
+  h1{font-size:1.7rem; margin:0 0 4px}
+  h2{font-size:1.28rem; margin:2.4em 0 .5em; padding-bottom:.28em; border-bottom:2px solid var(--line)}
+  h3{font-size:1.06rem; color:var(--accent2); margin:1.6em 0 .4em}
+  h4{font-size:.98rem; margin:1.2em 0 .3em; color:var(--ink)}
+  p{margin:.55em 0}
+  code{font-family:"SF Mono",Consolas,Menlo,monospace; background:var(--code-bg);
+    padding:.1em .35em; border-radius:4px; font-size:.86em}
+  pre{background:var(--code-bg); border:1px solid var(--line2); border-radius:8px;
+    padding:14px 16px; overflow-x:auto; font-size:.84rem; line-height:1.5}
+  pre code{background:none; padding:0}
+  table{border-collapse:collapse; width:100%; margin:.8em 0; font-size:.92rem}
+  th,td{border:1px solid var(--line); padding:8px 11px; text-align:left; vertical-align:top}
+  th{background:#eef2f7; font-weight:600}
+  tr:nth-child(even) td{background:#fafbfc}
+  figure{margin:1.2em 0; text-align:center}
+  figure img{max-width:100%; border:1px solid var(--line); border-radius:6px; box-shadow:0 1px 4px rgba(0,0,0,.08)}
+  figcaption{font-size:.85rem; color:var(--muted); margin-top:.5em}
+  .meta{border:1px solid var(--line); border-radius:10px; padding:18px 22px; background:var(--box); margin:18px 0 6px}
+  .meta table{margin:0}
+  .meta td{border:none; padding:3px 10px 3px 0}
+  .meta td:first-child{color:var(--muted); width:180px; font-weight:600}
+  .lead{color:var(--muted); font-size:.98rem}
+  .callout{border-left:4px solid var(--accent2); background:#eef4fb; padding:12px 16px; border-radius:0 8px 8px 0; margin:1em 0}
+  .qa{margin:1.1em 0}
+  .qa .q{font-weight:600}
+  .tag{display:inline-block; font-size:.72rem; letter-spacing:.04em; text-transform:uppercase;
+    background:var(--accent); color:#fff; padding:2px 9px; border-radius:20px; vertical-align:middle}
+  ul,ol{margin:.5em 0 .8em; padding-left:1.4em}
+  li{margin:.25em 0}
+  @media print{ .page{padding:0 8px} figure img{box-shadow:none} body{font-size:12pt} }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="meta">
+    <table>
+      <tr><td>Name</td><td>Khader Mohammed Khader Khudair</td></tr>
+      <tr><td>University ID</td><td>120191118</td></tr>
+      <tr><td>Course</td><td>Computer Security</td></tr>
+      <tr><td>Assignment</td><td>Malware Analysis &amp; Reverse Engineering — HW2</td></tr>
+      <tr><td>Instructor</td><td>Sameh Salem</td></tr>
+    </table>
+  </div>
+
+  <h1>HW2 — Malware Analysis &amp; Reverse Engineering</h1>
+  <p class="lead">Three short investigations: reading Windows-API intent from a static disassembly,
+  hunting a persistence entry with the Sysinternals suite on a live sandbox, and comparing the
+  Win32 and Native API execution paths that malware uses to reach the kernel.</p>
+
+  <!-- ===================== MODULE 1 ===================== -->
+  <h2><span class="tag">Module 01</span>&nbsp; Windows API &amp; Structural Analysis</h2>
+  <h3>Task 1 — API analysis inside a static disassembler (IDA Pro)</h3>
+
+  <div class="qa">
+    <p class="q">Question A — What are the operational-security consequences of a dropper/injector
+    calling <code>CreateFile</code> with <code>CREATE_ALWAYS</code> (0x2) instead of
+    <code>OPEN_EXISTING</code> (0x3)?</p>
+
+    <p>The two values are different <em>creation dispositions</em>, and the difference decides
+    whether the call can put a brand-new file on disk or is limited to touching one that is already
+    there.</p>
+
+    <p><strong>CREATE_ALWAYS (2)</strong> is the "always give me a writable handle" mode. If the
+    target path does not exist it is created; if it <em>does</em> exist, the file is truncated to
+    zero bytes and overwritten. For a payload dropper this is the reliable-delivery primitive — the
+    stage lands on disk regardless of the previous state of that path, and anything already sitting
+    at that location (a legitimate file the malware is impersonating, or an earlier stage) is
+    destroyed and replaced. The operational consequence is that it is <em>destructive</em>: it can
+    clobber legitimate content, and writing with it to a sensitive location is a strong indicator of
+    drop/stage activity.</p>
+
+    <p><strong>OPEN_EXISTING (3)</strong> is gated on prior existence. It never creates and never
+    truncates; if the file is missing the call fails outright
+    (<code>INVALID_HANDLE_VALUE</code>, <code>ERROR_FILE_NOT_FOUND</code>). A dropper cannot use it
+    to plant a new payload — it is the disposition you use to <em>attach</em> to something that must
+    already be present: reading a config file, opening a device or named pipe, or tampering with an
+    existing binary.</p>
+
+    <p><strong>Bottom line:</strong> CREATE_ALWAYS is the higher-impact, overwrite-capable operation
+    and the natural choice for dropping; OPEN_EXISTING is constrained and non-destructive because it
+    only ever works on files that already exist.</p>
+  </div>
+
+  <div class="qa">
+    <p class="q">Question B — Why is <code>FileName</code> loaded as an <em>offset</em> rather than
+    as a direct string literal in the stack setup?</p>
+
+    <p>Because the file-opening APIs take a <em>pointer</em>, not the text. <code>CreateFileA</code>
+    expects an <code>LPCSTR</code> — the address of the first byte of a NUL-terminated string — and a
+    register or stack slot is only 4 bytes wide (8 on x64), which cannot hold an arbitrary-length
+    path inline. The compiler therefore stores the path bytes once (in <code>.rdata</code>/
+    <code>.data</code>, or builds them on the stack) and passes the <em>address</em> of that buffer.
+    In the disassembly this shows up as <code>lea</code>/<code>push&nbsp;offset&nbsp;FileName</code>:
+    the code loads the string's address and hands that pointer to <code>CreateFile</code>, which
+    dereferences it to read the name. "Loaded as an offset" is simply the calling convention —
+    string arguments are passed by reference, never by value.</p>
+  </div>
+
+  <!-- ===================== MODULE 2 ===================== -->
+  <h2><span class="tag">Module 02</span>&nbsp; Registry Modification &amp; Persistence</h2>
+  <h3>Task 2 — Practical hunt with Sysinternals Autoruns</h3>
+  <p>Performed inside the isolated Windows sandbox VM (<code>DESKTOP-I8T22EQ\Kh</code>).</p>
+
+  <h4>Step 1 — Find a persistence entry with Autoruns live filtering</h4>
+  <p>Autoruns was run with the live filter view so every auto-start location (logon items, scheduled
+  tasks, services, drivers) is enumerated at once. Walking the tabs surfaces a driver-backed
+  <strong>service</strong> entry that does not belong to a clean image — <code>CimFS</code> — sitting
+  under the Services hive and set to load at boot.</p>
+
+  <figure>
+    <img src="images/hw2-000.png" alt="Autoruns overview with logon items, scheduled tasks and services">
+    <figcaption>Autoruns live view on the sandbox — logon, Task Scheduler and Services locations
+    enumerated together.</figcaption>
+  </figure>
+  <figure>
+    <img src="images/hw2-001.png" alt="Autoruns Services list showing the CimFS driver service">
+    <figcaption>The <code>CimFS</code> driver service in the Services list, pointing at
+    <code>cimfs.sys</code> under <code>drivers\</code>.</figcaption>
+  </figure>
+
+  <div class="callout">
+    <strong>Behavior.</strong> The sample registers a new service under
+    <code>HKLM\System\CurrentControlSet\Services</code> so Windows loads the driver automatically at
+    system start. Because the service is created in that hive, the entry survives reboots — that is
+    the persistence mechanism.
+  </div>
+
+  <h4>Step 2 — Isolate the file hash of the identified binary</h4>
+  <p>The service resolves to <code>C:\Windows\System32\drivers\cimfs.sys</code>. Hashing that file
+  with PowerShell's <code>Get-FileHash</code> pins the exact binary behind the persistence entry:</p>
+
+  <figure>
+    <img src="images/hw2-002.png" alt="PowerShell Get-FileHash of cimfs.sys returning an MD5 hash">
+    <figcaption>PowerShell <code>Get-FileHash … -Algorithm MD5</code> on <code>cimfs.sys</code>.</figcaption>
+  </figure>
+
+  <table>
+    <tr><th>Property</th><th>Value</th></tr>
+    <tr><td>Service name</td><td><code>CimFS</code></td></tr>
+    <tr><td>Registry location</td><td><code>HKLM\System\CurrentControlSet\Services\CimFS</code></td></tr>
+    <tr><td>Driver image</td><td><code>C:\Windows\System32\drivers\cimfs.sys</code></td></tr>
+    <tr><td>MD5</td><td><code>4BC63233CB763FC440EB32D462A41911</code></td></tr>
+    <tr><td>Load type</td><td>Boot-loaded service → executes on every startup (persistence)</td></tr>
+  </table>
+
+  <h4>Step 3 — A detection rule for unauthorized additions to the Services hive</h4>
+  <p>A compact YARA-style rule that flags the service marker together with the Services registry
+  path, so a match requires both the identifier and the hive location rather than either alone:</p>
+
+<pre><code>rule Detect_CimFS_Persistence
+{
+    meta:
+        author      = "Khader Khudair"
+        description = "Flags the CimFS driver-service persistence entry"
+        reference   = "HKLM\\System\\CurrentControlSet\\Services"
+
+    strings:
+        $service = "CimFS" nocase
+        $path    = "System\\CurrentControlSet\\Services" nocase
+        $image   = "cimfs.sys" nocase
+
+    condition:
+        $service and ($path or $image)
+}</code></pre>
+  <p class="lead">A Windows Event Log equivalent is Security event <strong>4697</strong> (a service
+  was installed) or System event <strong>7045</strong>, filtered on a service pointing into
+  <code>\drivers\</code> — either would catch the same unauthorized addition.</p>
+
+  <!-- ===================== MODULE 3 ===================== -->
+  <h2><span class="tag">Module 03</span>&nbsp; Process Control &amp; Execution-Transfer Mechanics</h2>
+  <h3>Task 3 — Comparative architectural analysis</h3>
+
+  <h4>Win32 API vs Native API</h4>
+  <p>Malware can reach the same operating-system service through two layers. The
+  <strong>Win32 API</strong> is the documented surface that normal applications use — wrappers
+  exported by <code>kernel32.dll</code> / <code>advapi32.dll</code> such as
+  <code>CreateFileA</code>, <code>WriteFile</code>, <code>CreateProcessA</code>,
+  <code>VirtualAllocEx</code>, <code>WriteProcessMemory</code>, and <code>CreateRemoteThread</code>.
+  These are convenient and, precisely because they are so widely used, they are the calls security
+  products watch most closely.</p>
+  <p>The <strong>Native API</strong> is the lower layer inside <code>ntdll.dll</code> that those
+  wrappers ultimately call — <code>NtCreateFile</code>, <code>NtWriteFile</code>,
+  <code>NtCreateProcess</code>, <code>NtAllocateVirtualMemory</code>,
+  <code>NtWriteVirtualMemory</code>, <code>NtCreateThreadEx</code>. These sit one step above the
+  system-call boundary and are largely undocumented.</p>
+
+  <h4>1 · Evading user-mode API hooking by modern EDR</h4>
+  <p>Most EDR products install their hooks in <em>user space</em> — inline patches at the start of
+  sensitive functions in <code>ntdll</code>/<code>kernel32</code>. A classic injection sequence
+  (<code>VirtualAllocEx</code> → <code>WriteProcessMemory</code> → <code>CreateRemoteThread</code>)
+  runs straight through those hooks and is flagged. To dodge that, malware skips the documented
+  wrappers and calls the <code>Nt*</code> functions directly, or goes further and issues a
+  <em>direct syscall</em> (loading the syscall number and executing <code>syscall</code>) so the
+  hooked wrapper is never touched at all.</p>
+  <p>This raises the bar but does not grant invisibility. Kernel-level callbacks
+  (<code>PsSetCreateProcessNotifyRoutine</code>, object/handle callbacks), ETW Threat-Intelligence
+  events, memory scanning of suspicious RWX regions, and behavioral correlation all still observe
+  the activity from outside the process. Avoiding a user-mode hook removes one sensor, not the
+  whole telemetry stack.</p>
+
+  <h4>2 · The transition from Ring 3 to Ring 0</h4>
+  <p>User code runs in <strong>User Mode (Ring 3)</strong>; the Windows kernel runs in
+  <strong>Kernel Mode (Ring 0)</strong>. A normal Win32 call descends through several layers before
+  it crosses that boundary:</p>
+<pre><code>Application → Win32 API (kernel32) → ntdll.dll stub → syscall → Windows kernel (Ring 0)</code></pre>
+  <p>When malware invokes the Native API directly, the path is simply shorter — the wrapper layer is
+  removed:</p>
+<pre><code>Malware → ntdll.dll → syscall → Windows kernel (Ring 0)</code></pre>
+  <p>Crucially, this does <em>not</em> make the malware kernel-level code: the process still starts
+  and stays in Ring 3. It is only communicating more directly with the syscall stub that performs
+  the transition into Ring 0. That matters because the sensitive operations — file creation, changes
+  to another process's memory, registry writes — must ultimately be carried out by the kernel, which
+  is where the real security decisions and the deepest telemetry live.</p>
+
+</div>
+</body>
+</html>
