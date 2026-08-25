@@ -1,2 +1,7 @@
 .DS_Store
 _orig_backup/
+
+# analysis working artifacts, not deliverables
+*_extracted/
+*.exe
+*_err.txt

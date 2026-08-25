@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Computer Security — HW1: Basic Static Analysis</title>
+<style>
+  :root{
+    --ink:#1a1a1a; --muted:#555; --line:#d0d4da; --line2:#e6e9ee;
+    --accent:#1f3a5f; --accent2:#2a6099; --code-bg:#f4f6f8; --box:#f8fafc;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+    color:var(--ink); line-height:1.6; margin:0; background:#fff; font-size:16px}
+  .page{max-width:900px; margin:0 auto; padding:48px 40px 80px}
+  h1,h2,h3{line-height:1.25; color:var(--accent)}
+  h1{font-size:1.6rem; margin:0 0 4px}
+  h2{font-size:1.28rem; margin:2.4em 0 .5em; padding-bottom:.28em; border-bottom:2px solid var(--line)}
+  h3{font-size:1.05rem; color:var(--accent2); margin:1.6em 0 .4em}
+  h4{font-size:.97rem; margin:1.2em 0 .3em}
+  p{margin:.55em 0}
+  code{font-family:"SF Mono",Consolas,Menlo,monospace; background:var(--code-bg);
+    padding:.1em .35em; border-radius:4px; font-size:.85em; word-break:break-word}
+  pre{background:var(--code-bg); border:1px solid var(--line2); border-radius:8px;
+    padding:14px 16px; overflow-x:auto; font-size:.8rem; line-height:1.5}
+  pre code{background:none; padding:0}
+  table{border-collapse:collapse; width:100%; margin:.8em 0; font-size:.9rem}
+  th,td{border:1px solid var(--line); padding:7px 10px; text-align:left; vertical-align:top}
+  th{background:#eef2f7; font-weight:600}
+  tr:nth-child(even) td{background:#fafbfc}
+  .meta{border:1px solid var(--line); border-radius:10px; padding:16px 20px; background:var(--box); margin:16px 0}
+  .meta table{margin:0}
+  .meta td{border:none; padding:3px 10px 3px 0}
+  .meta td:first-child{color:var(--muted); width:170px; font-weight:600}
+  .lead{color:var(--muted)}
+  .callout{border-left:4px solid var(--accent2); background:#eef4fb; padding:12px 16px; border-radius:0 8px 8px 0; margin:1em 0}
+  .tag{display:inline-block; font-size:.72rem; letter-spacing:.04em; text-transform:uppercase;
+    background:var(--accent); color:#fff; padding:2px 9px; border-radius:20px; vertical-align:middle}
+  .mono{font-family:"SF Mono",Consolas,Menlo,monospace; font-size:.85em}
+  ul,ol{margin:.5em 0 .8em; padding-left:1.4em}
+  li{margin:.25em 0}
+  @media print{ .page{padding:0 8px} body{font-size:11.5pt}
+    table,tr{break-inside:avoid; page-break-inside:avoid} pre{break-inside:avoid}
+    h2,h3{break-after:avoid} }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="meta">
+    <table>
+      <tr><td>Name</td><td>Khader Mohammed Khader Khudair</td></tr>
+      <tr><td>University ID</td><td>120191118</td></tr>
+      <tr><td>Course</td><td>Computer Security</td></tr>
+      <tr><td>Assignment</td><td>HW1 — Basic Analysis</td></tr>
+      <tr><td>Instructor</td><td>Sameh Salem</td></tr>
+    </table>
+  </div>
+
+  <h1>HW1 — Basic Static Analysis of Two Samples</h1>
+  <p class="lead">The assignment provides a password-protected archive (<code>MA2026</code>) holding two
+  suspicious executables. Both were examined with <strong>basic static-analysis</strong> techniques
+  only — in an isolated environment and <strong>without executing them</strong> — to establish what
+  they are, what they appear capable of, and what they actually do.</p>
+
+  <div class="callout">
+    <strong>Method &amp; headline finding.</strong> Both files are <strong>PyInstaller-packaged Python
+    3.7 programs</strong>. The Windows APIs and many of the strings visible in each file belong to the
+    <em>PyInstaller bootstrap and the CPython runtime</em> (and, in Sample&nbsp;2, to deliberately
+    planted decoys) — not to the payload. So string- and import-based triage produces heavy false
+    positives. The real behaviour is only visible after unpacking the archive with
+    <code>pyinstxtractor</code> and decompiling the payload bytecode — and in both cases the payload is
+    a harmless lab simulation. Notably, the two executables share the <strong>same bootstrap stub</strong>
+    (identical but for a handful of header bytes); their only meaningful difference is the appended
+    Python payload.</p>
+  </div>
+
+  <!-- ================= SAMPLE 1 ================= -->
+  <h2><span class="tag">Sample 1</span>&nbsp; BasicAnalysis_LabSample1.exe</h2>
+
+  <h3>1 · File identification</h3>
+  <table>
+    <tr><th>Property</th><th>Value</th></tr>
+    <tr><td>Type</td><td>Windows PE executable (<code>MZ</code> / <code>4D&nbsp;5A</code>)</td></tr>
+    <tr><td>Size</td><td>4,702,530 bytes (≈ 4.48 MiB)</td></tr>
+    <tr><td>Architecture</td><td>x64 (AMD64)</td></tr>
+    <tr><td>Subsystem</td><td>Windows console</td></tr>
+    <tr><td>Entry point</td><td><code>0x0000A6B0</code></td></tr>
+    <tr><td>Packer</td><td>PyInstaller (Python 3.7)</td></tr>
+    <tr><td>Compile timestamp</td><td>Tue&nbsp;May&nbsp;12&nbsp;08:00:24&nbsp;2026&nbsp;UTC</td></tr>
+    <tr><td>MD5</td><td><code>a81b728aa80482f6eec935418962ed15</code></td></tr>
+    <tr><td>SHA-1</td><td class="mono">c8ed28b52d39473373326ec8d0f302f425a94a7e</td></tr>
+    <tr><td>SHA-256</td><td class="mono">de814257e120b4c2719cca407b63f3ead19d8be01da9115ec2d26f4c6fe9f10c</td></tr>
+  </table>
+
+  <h3>2 · PE sections</h3>
+  <p>Seven sections; entropies are moderate (the highest, <code>.rsrc</code> at 7.36, is normal for
+  resources), so the PE image itself is not encrypted or compressed beyond ordinary compilation. The
+  bulk of the file is <em>not</em> in these sections — it is an archive appended after them (see §4).</p>
+  <table>
+    <tr><th>Section</th><th>Virtual size</th><th>Raw size</th><th>Entropy</th><th>Role</th></tr>
+    <tr><td>.text</td><td>166,048</td><td>166,400</td><td>6.491</td><td>PyInstaller bootstrap code</td></tr>
+    <tr><td>.rdata</td><td>75,490</td><td>75,776</td><td>5.846</td><td>Read-only data, imports</td></tr>
+    <tr><td>.data</td><td>66,552</td><td>3,584</td><td>1.809</td><td>Writable data (mostly uninitialised)</td></tr>
+    <tr><td>.pdata</td><td>8,388</td><td>8,704</td><td>5.309</td><td>x64 exception tables</td></tr>
+    <tr><td>_RDATA</td><td>348</td><td>512</td><td>2.773</td><td>MSVC runtime data</td></tr>
+    <tr><td>.rsrc</td><td>61,468</td><td>61,952</td><td>7.356</td><td>Resources</td></tr>
+    <tr><td>.reloc</td><td>1,884</td><td>2,048</td><td>5.239</td><td>Relocations (ASLR)</td></tr>
+  </table>
+
+  <h3>3 · Imports — and why they mislead</h3>
+  <p>Only two libraries are imported: <code>KERNEL32.dll</code> (100 functions) and
+  <code>ADVAPI32.dll</code> (4 functions). The set looks alarming at a glance — token access, file
+  deletion, process creation, anti-debugging — but <strong>every function belongs to the PyInstaller
+  bootstrap and the CPython/MSVC runtime</strong>, not to the Python payload.</p>
+  <table>
+    <tr><th>Library</th><th>Notable functions (all wrapper/runtime)</th></tr>
+    <tr><td>ADVAPI32.dll (4)</td><td><code>OpenProcessToken</code>, <code>GetTokenInformation</code>, <code>ConvertSidToStringSidW</code>, <code>ConvertStringSecurityDescriptorToSecurityDescriptorW</code></td></tr>
+    <tr><td>KERNEL32.dll (100)</td><td>File: <code>CreateFileW</code>, <code>ReadFile</code>, <code>WriteFile</code>, <code>DeleteFileW</code>, <code>RemoveDirectoryW</code>, <code>FindFirstFileExW</code>, <code>GetTempPathW</code>. Process/exec: <code>CreateProcessW</code>, <code>TerminateProcess</code>, <code>Sleep</code>, <code>LoadLibraryExW</code>, <code>GetProcAddress</code>, <code>SetDllDirectoryW</code>. Recon/anti-analysis: <code>IsDebuggerPresent</code>, <code>QueryPerformanceCounter</code>, <code>IsProcessorFeaturePresent</code>, <code>GetDriveTypeW</code>, <code>GetTimeZoneInformation</code>. Plus heap, TLS/FLS, critical-section, exception and console routines.</td></tr>
+  </table>
+  <div class="callout">This is the core trap: an analyst reading only the import table would flag
+  <code>DeleteFileW</code>, <code>OpenProcessToken</code> and
+  <code>ConvertStringSecurityDescriptorToSecurityDescriptorW</code> as hostile — yet they are stock
+  PyInstaller/runtime machinery and reveal nothing about the payload's intent.</div>
+
+  <h3>4 · Where the file really lives — the appended archive</h3>
+  <p>The PE image ends at file offset <code>0x4E200</code> (320,000 bytes); the remaining
+  <strong>≈ 4.18 MiB</strong> is a PyInstaller <code>CArchive</code> appended as an overlay. Unpacking
+  it with <code>pyinstxtractor</code> recovered <strong>20 top-level entries</strong>. The one that
+  matters is the payload, <code>basic1.pyc</code>; the rest is the Python runtime and support
+  libraries:</p>
+  <table>
+    <tr><th>Entry</th><th>Significance</th></tr>
+    <tr><td><code>basic1.pyc</code></td><td><strong>Main payload</strong> — decompiled in §5</td></tr>
+    <tr><td><code>python37.dll</code></td><td>CPython 3.7 runtime</td></tr>
+    <tr><td><code>libcrypto-1_1-x64.dll</code>, <code>libssl-1_1-x64.dll</code></td><td>Bundled OpenSSL (not necessarily used)</td></tr>
+    <tr><td><code>_socket.pyd</code>, <code>_ssl.pyd</code>, <code>_hashlib.pyd</code>, <code>_bz2.pyd</code>, <code>_lzma.pyd</code>, <code>select.pyd</code>, <code>unicodedata.pyd</code></td><td>Standard extension modules</td></tr>
+    <tr><td><code>base_library.zip</code>, <code>PYZ-00.pyz</code></td><td>Frozen stdlib + module archive (77 modules)</td></tr>
+    <tr><td><code>pyiboot01_bootstrap.pyc</code>, <code>pyimod01–04*.pyc</code>, <code>struct.pyc</code></td><td>PyInstaller loader/import hooks</td></tr>
+    <tr><td><code>VCRUNTIME140.dll</code></td><td>Visual C++ runtime</td></tr>
+  </table>
+  <p>The bundled OpenSSL and <code>_socket</code>/<code>_ssl</code> again <em>suggest</em> networking
+  and crypto — but PyInstaller ships them by default, and the decompiled payload never uses them.</p>
+
+  <h3>5 · Decompiled payload — <code>basic1.py</code></h3>
+  <p>Decompiling <code>basic1.pyc</code> (uncompyle6) recovered the full source. It opens with a decoy
+  string list that is <strong>never referenced anywhere in the code</strong>:</p>
+<pre><code>SUSPICIOUS_STRINGS = [
+    'http://c2.example.invalid/api/checkin',
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\WindowsUpdate',
+    'powershell -nop -w hidden -enc',
+    'cmd.exe /c whoami',
+    'Global\\LAB_SAMPLE_MUTEX',
+    'invoice_payload.dat',
+    'keylogger_config.json']</code></pre>
+  <p>These plant the impression of a C2 URL, Run-key persistence, an encoded PowerShell command and a
+  keylogger config — none of which the logic ever uses. The actual behaviour is benign:</p>
+<pre><code>def write_lab_files(workdir):
+    workdir.mkdir(parents=True, exist_ok=True)
+    fake_payload = base64.b64encode(b'This is not malware. This is a lab payload.').decode()
+    # writes analysis_report.txt (system info + the fake C2 string, labelled "Fake"),
+    #        invoice_payload.dat (the base64 above),
+    #        README_SAFE_SAMPLE.txt ("This sample is safe...")
+
+def local_beacon_simulation(workdir):
+    # connects ONLY to 127.0.0.1:4444 (timeout 2s), sends b'LAB_SAMPLE_BEACON\n'
+    # on failure, logs "No local listener found" — no external connection is ever made
+
+def main():
+    temp_dir = Path(os.getenv('TEMP', '.')) / 'basic_analysis_lab'
+    write_lab_files(temp_dir)
+    local_beacon_simulation(temp_dir)
+    for i in range(5):
+        print(f'[LAB] Simulated activity step {i+1}/5'); time.sleep(1)</code></pre>
+  <p><strong>What it does:</strong> creates <code>%TEMP%\basic_analysis_lab\</code> containing
+  <code>analysis_report.txt</code>, <code>invoice_payload.dat</code>,
+  <code>README_SAFE_SAMPLE.txt</code> and <code>network_simulation.log</code>; attempts a
+  <em>loopback-only</em> beacon to <code>127.0.0.1:4444</code>; prints five simulated steps and exits.
+  It self-hashes with SHA-256 but performs no persistence, no external network, no injection and no
+  destructive file operations.</p>
+
+  <h3>6 · Sample 1 — indicators &amp; verdict</h3>
+  <table>
+    <tr><th>Type</th><th>Value</th></tr>
+    <tr><td>SHA-256</td><td class="mono">de814257e120b4c2719cca407b63f3ead19d8be01da9115ec2d26f4c6fe9f10c</td></tr>
+    <tr><td>Payload</td><td><code>basic1.pyc</code> → <code>basic1.py</code></td></tr>
+    <tr><td>Working directory</td><td class="mono">%TEMP%\basic_analysis_lab\</td></tr>
+    <tr><td>Loopback beacon</td><td>127.0.0.1:4444 — sends <code>LAB_SAMPLE_BEACON</code></td></tr>
+    <tr><td>Decoy C2 (unused)</td><td><code>http://c2.example.invalid/api/checkin</code></td></tr>
+  </table>
+  <p><strong>Verdict:</strong> benign lab sample. Its scary imports and strings are wrapper artefacts
+  and planted decoys; decompilation is what proves the harmless intent.</p>
+
+  <!-- ================= SAMPLE 2 ================= -->
+  <h2><span class="tag">Sample 2</span>&nbsp; BasicAnalysis_LabSample2.exe</h2>
+  <p class="lead">A deliberately tougher version of the same idea: it adds dead code, a fake "encrypted"
+  configuration blob and a longer decoy-indicator list — while its real runtime behaviour is even
+  simpler than Sample&nbsp;1.</p>
+
+  <h3>1 · File identification</h3>
+  <table>
+    <tr><th>Property</th><th>Value</th></tr>
+    <tr><td>Type</td><td>Windows PE executable (<code>MZ</code>)</td></tr>
+    <tr><td>Size</td><td>4,690,313 bytes (≈ 4.47 MiB)</td></tr>
+    <tr><td>Architecture</td><td>x64 (AMD64), console</td></tr>
+    <tr><td>Entry point</td><td><code>0x0000A6B0</code></td></tr>
+    <tr><td>Packer</td><td>PyInstaller (Python 3.7)</td></tr>
+    <tr><td>Compile timestamp</td><td>Tue&nbsp;May&nbsp;12&nbsp;08:08:15&nbsp;2026&nbsp;UTC</td></tr>
+    <tr><td>MD5</td><td><code>87587d62ba7884b0a41ba072fba3ac85</code></td></tr>
+    <tr><td>SHA-1</td><td class="mono">f68ed13311ce9776634727b91b2c581cbaf4e782</td></tr>
+    <tr><td>SHA-256</td><td class="mono">a0a6a52a9eecc769545933572b330e898ac8634c15f6e98cb9ebbfcf2345fe98</td></tr>
+  </table>
+
+  <div class="callout">
+    <strong>Same bootstrap as Sample&nbsp;1.</strong> Comparing the two PE images byte-for-byte over
+    their first 320,000 bytes, they differ in only <strong>7 bytes</strong> (the compile-timestamp
+    field and a couple of header bytes). The section layout, entropies, entry point
+    (<code>0x0000A6B0</code>) and import table are identical to Sample&nbsp;1. In other words the two
+    files are the <em>same</em> PyInstaller stub; the entire real difference is the appended payload
+    (<code>basic2.pyc</code> instead of <code>basic1.pyc</code>).</div>
+
+  <h3>2 · Sections &amp; imports</h3>
+  <p>Identical to Sample&nbsp;1 (see §Sample&nbsp;1.2 and §Sample&nbsp;1.3): the same seven sections
+  with the same entropies, and the same <code>KERNEL32.dll</code> (100) + <code>ADVAPI32.dll</code> (4)
+  imports — all wrapper/runtime. The PE image again ends at <code>0x4E200</code>, with ≈ 4.17 MiB of
+  appended PyInstaller archive containing <code>basic2.pyc</code>.</p>
+
+  <h3>3 · Decompiled payload — <code>basic2.py</code></h3>
+  <p>The payload imports only <code>base64, zlib, hashlib, sys</code> and is padded with several layers
+  of decoy material, all inert:</p>
+  <h4>Decoy indicators &amp; fake API hints (never referenced)</h4>
+<pre><code>DECOY_IOCS = ['http://update-checker.example.invalid/gate.php',
+    'https://cdn-driver-sync.example.invalid/api/v2/task',
+    'HKCU\\...\\Run\\OneDriveUpdate', 'HKLM\\SYSTEM\\...\\Services\\WinTelemetry',
+    'powershell.exe -NoP -W Hidden -EncodedCommand',
+    'cmd.exe /c schtasks /create /sc minute /mo 5',
+    'Global\\{3F2504E0-4F89-11D3-9A0C-0305E82C3301}',
+    'wallet.dat', 'Login Data', 'Cookies', 'NTUSER.DAT', ...]
+
+FAKE_IMPORT_HINTS = ['CreateRemoteThread','VirtualAllocEx','WriteProcessMemory',
+    'RegSetValueExW','InternetOpenUrlW','CryptAcquireContextW','IsDebuggerPresent',
+    'CheckRemoteDebuggerPresent','GetProcAddress','LoadLibraryA']</code></pre>
+  <h4>Fake "encrypted" configuration</h4>
+  <p>A base64 <code>CONFIG_BLOB</code> with <code>XOR_KEY = 55</code> imitates an obfuscated C2 config,
+  decoded (base64 → zlib → XOR) by <code>decode_config_for_lab_only()</code>. That function is
+  <strong>never called from <code>main()</code></strong>. I also attempted the decode directly: the
+  blob does <strong>not</strong> even decompress (<code>zlib error: invalid bit length repeat</code>),
+  so it is a broken, purely cosmetic decoy — it never yields any real configuration.</p>
+  <h4>Dead code — realistic but never executed</h4>
+<pre><code>def _dead_code_persistence():   # returns a fake  reg add ...\Run  string.        Not called.
+def _dead_code_injection():     # returns "OpenProcess::VirtualAllocEx::WriteProcessMemory::CreateRemoteThread". Not called.
+def _dead_code_exfiltration():  # returns fake Chrome/Firefox/FileZilla credential paths. Not called.</code></pre>
+  <h4>What actually runs</h4>
+<pre><code>def main():
+    print("Static Challenge 02")
+    print("This sample is safe and intended for static analysis only.")
+    print("SHA256:", calculate_sample_hash())</code></pre>
+  <p>The entire real behaviour is three <code>print</code> statements plus a self-hash, then a clean
+  exit — <strong>no files, no network, no registry, no process activity</strong>.</p>
+
+  <h3>4 · Sample 2 — verdict</h3>
+  <p>A harder trap than Sample&nbsp;1: the dead-code functions embed realistic persistence, injection
+  and credential-theft patterns; the <code>CONFIG_BLOB</code> mimics XOR-obfuscated config; and the
+  decoy-IOC and fake-import lists are long. All of it is unreachable or non-functional. The true
+  behaviour is three print lines, visible only after decompiling the bytecode.</p>
+
+  <!-- ================= OVERALL ================= -->
+  <h2>Overall conclusion</h2>
+  <p>Both samples show why "basic analysis" of a PyInstaller executable cannot stop at strings and
+  imports. In each file the import table and much of the string content come from the wrapper, the
+  CPython runtime, and — in Sample&nbsp;2 — deliberately planted decoys (fake C2 URLs, Run-key
+  persistence, encoded PowerShell, an injection API sequence, credential-file names and a bogus
+  "encrypted" blob). None of it reflects what the code does. Only after unpacking the appended archive
+  with <code>pyinstxtractor</code> and decompiling the <code>.pyc</code> payload does the real, benign
+  behaviour emerge. A further structural insight: the two executables are the <em>same</em> bootstrap
+  stub (differing in 7 header bytes), so the packaging is identical and only the embedded Python script
+  changes. Practical takeaway: <strong>treat wrapper imports and loose strings as leads, not verdicts,
+  and confirm intent at the code level before judging a sample.</strong></p>
+
+  <h3>Tools used</h3>
+  <p>Detect It Easy / Exeinfo PE (packer &amp; format) · PEStudio / CFF Explorer (hashes, sections,
+  imports) · <code>strings</code> (runtime markers) · <code>pyinstxtractor</code> (unpack the
+  PyInstaller archive) · <code>uncompyle6</code> (decompile the Python 3.7 payload) · VirusTotal
+  (hash lookup). All analysis was static — the samples were never executed.</p>
+
+</div>
+</body>
+</html>
